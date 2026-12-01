@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build MBR + FAT32 + ext4 disk image without mounts or privileged Docker."""
+"""Build MBR + FAT32 + Btrfs disk image without mounts or privileged Docker."""
 import os,sys,struct,subprocess,shutil,tempfile,stat
 from pathlib import Path
 root=Path(sys.argv[1]); out=Path(sys.argv[2]); gib=int(sys.argv[3]); mib=1024*1024
@@ -7,7 +7,7 @@ size=gib*1024*mib; boot_start=mib; boot_size=512*mib; root_start=boot_start+boot
 if root_size < 2*1024*mib: raise SystemExit('Root partition too small')
 out.parent.mkdir(parents=True,exist_ok=True)
 with tempfile.TemporaryDirectory() as td:
-    boot=Path(td)/'boot.fat'; ext=Path(td)/'root.ext4'
+    boot=Path(td)/'boot.fat'; ext=Path(td)/'root.btrfs'
     with open(boot,'wb') as f: f.truncate(boot_size)
     subprocess.run(['mformat','-i',str(boot),'-F','-v','ALARMBOOT','::'],check=True)
     # Copy files one at a time, preserving directory hierarchy; FAT does not support symlinks.
@@ -50,7 +50,8 @@ with tempfile.TemporaryDirectory() as td:
         (staging/directory).mkdir(exist_ok=True)
     (staging/'tmp').chmod(0o1777)
     with open(ext,'wb') as f: f.truncate(root_size)
-    subprocess.run(['mkfs.ext4','-F','-q','-L','ALARMROOT','-m','0','-d',str(staging),str(ext)],check=True)
+    subprocess.run(['mkfs.btrfs','-f','-L','ALARMROOT','--rootdir',str(staging),str(ext)],check=True)
+    subprocess.run(['btrfs','check','--readonly',str(ext)],check=True)
     with open(out,'wb') as f: f.truncate(size)
     # MBR partitions: FAT32 LBA 0x0c and Linux 0x83; start sector 2048.
     mbr=bytearray(512)
