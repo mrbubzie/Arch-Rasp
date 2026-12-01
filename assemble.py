@@ -4,7 +4,7 @@ import os,sys,struct,subprocess,shutil,tempfile,stat
 from pathlib import Path
 root=Path(sys.argv[1]); out=Path(sys.argv[2]); gib=int(sys.argv[3]); mib=1024*1024
 size=gib*1024*mib; boot_start=mib; boot_size=512*mib; root_start=boot_start+boot_size; root_size=size-root_start
-if root_size < 2*1024*mib: raise SystemExit('Root partition too small')
+if gib < 8 or root_size < 2*1024*mib: raise SystemExit('Use an image size of at least 8 GiB')
 out.parent.mkdir(parents=True,exist_ok=True)
 with tempfile.TemporaryDirectory() as td:
     boot=Path(td)/'boot.fat'; ext=Path(td)/'root.btrfs'
@@ -51,8 +51,13 @@ with tempfile.TemporaryDirectory() as td:
     (staging/'tmp').chmod(0o1777)
     with open(ext,'wb') as f: f.truncate(root_size)
     subprocess.run(['mkfs.btrfs','-f','-L','ALARMROOT','--rootdir',str(staging),str(ext)],check=True)
+    if ext.stat().st_size != root_size:
+        raise SystemExit(f'Btrfs image size {ext.stat().st_size} differs from partition size {root_size}; increase IMAGE_SIZE_GIB')
     subprocess.run(['btrfs','check','--readonly',str(ext)],check=True)
-    with open(out,'wb') as f: f.truncate(size)
+    if boot.stat().st_size != boot_size:
+        raise SystemExit('FAT image size mismatch')
+    partial=out.with_suffix('.img.partial')
+    with open(partial,'wb') as f: f.truncate(size)
     # MBR partitions: FAT32 LBA 0x0c and Linux 0x83; start sector 2048.
     mbr=bytearray(512)
     def entry(offset,ptype,start,bytesize):
@@ -60,10 +65,24 @@ with tempfile.TemporaryDirectory() as td:
         mbr[offset:offset+16]=bytes([0,0xfe,0xff,0xff,ptype,0xfe,0xff,0xff])+struct.pack('<II',start//512,sectors)
     entry(446,0x0c,boot_start,boot_size); entry(462,0x83,root_start,root_size)
     mbr[510:512]=b'\x55\xaa'
-    with open(out,'r+b') as target:
+    with open(partial,'r+b') as target:
         target.write(mbr)
         for source,offset in ((boot,boot_start),(ext,root_start)):
             target.seek(offset)
             with open(source,'rb') as inp:
                 while chunk:=inp.read(8*mib): target.write(chunk)
+    if partial.stat().st_size != size:
+        raise SystemExit('Final image size mismatch')
+    # Validate actual partition slices, not the pre-assembly files.
+    with open(partial,'rb') as disk:
+        for source,offset,length in ((boot,boot_start,boot_size),(ext,root_start,root_size)):
+            disk.seek(offset)
+            with open(source,'rb') as expected:
+                remaining=length
+                while remaining:
+                    count=min(8*mib,remaining)
+                    if disk.read(count)!=expected.read(count):
+                        raise SystemExit('Final partition content mismatch')
+                    remaining-=count
+    partial.replace(out)
     print('Image:',out,'bytes:',size,'boot:',boot_size,'root:',root_size)

@@ -6,7 +6,7 @@ Builds a writable AArch64 SD image entirely on GitHub's native ARM64 runner. No 
 
 1. Create a GitHub repository and upload all files, including `.github/workflows/build.yml` (hidden directories must be included).
 2. Open Actions → Build Arch Linux ARM Raspberry Pi 5 (Btrfs) → Run workflow.
-3. Choose the image size (8 GiB recommended; 16 GiB may require more runner disk space). Leave the mirror URL blank for the default HTTPS mirrors.
+3. Choose 8 GiB (default) or 16 GiB. The unsafe 4 GiB option has been removed. Leave the mirror URL blank for the default HTTPS mirrors.
 4. Download the `archlinuxarm-rpi5-aarch64-btrfs` artifact after success. Extract the artifact ZIP and decompress the `.img.gz` if your flashing tool requires it.
 
 The artifact contains the compressed image and SHA-256 checksums for both raw and compressed images. Verify the compressed image with `sha256sum -c archlinuxarm-rpi5-aarch64.img.gz.sha256` on Linux or `shasum -a 256 -c archlinuxarm-rpi5-aarch64.img.gz.sha256` on macOS.
@@ -28,3 +28,7 @@ The workflow uses privileged Docker on an ephemeral hosted runner. Runner availa
 ## Expanding the root filesystem
 
 After enlarging partition 2 to fill the card (verify the device with `lsblk` first), run `sudo btrfs filesystem resize max /`. Do not use resize2fs on Btrfs. No automatic expansion is configured.
+
+## Image validation
+
+The assembler rejects filesystem images that exceed or differ from their partition size, verifies the final image length and compares partition contents byte-for-byte. GitHub Actions checks both actual partitions through read-only loop devices, verifies Btrfs data checksums and test-mounts both filesystems before publishing. If the root filesystem does not fit, select 16 GiB.
