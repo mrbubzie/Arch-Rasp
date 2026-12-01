@@ -7,7 +7,7 @@ on:
       image_size_gib:
         description: Image size in GiB
         type: choice
-        options: ['4', '8', '16']
+        options: ['8', '16']
         default: '8'
       rootfs_url:
         description: Optional trusted HTTPS rootfs mirror URL
@@ -43,6 +43,32 @@ jobs:
             -e IMAGE_SIZE_GIB -e ROOTFS_URL \
             -v "$PWD/output:/work/output" \
             -v "$PWD/cache:/work/cache" rpi5-builder
+
+      - name: Validate final disk partitions
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y btrfs-progs dosfstools
+          image=output/archlinuxarm-rpi5-aarch64.img
+          loop=$(sudo losetup --find --show --read-only --partscan "$image")
+          boot=$(mktemp -d)
+          root=$(mktemp -d)
+          cleanup() {
+            sudo umount "$root" 2>/dev/null || true
+            sudo umount "$boot" 2>/dev/null || true
+            sudo losetup -d "$loop"
+            rmdir "$root" "$boot"
+          }
+          trap cleanup EXIT
+          sudo udevadm settle
+          sudo fsck.fat -n "${loop}p1"
+          sudo btrfs check --readonly --check-data-csum "${loop}p2"
+          sudo mount -t vfat -o ro "${loop}p1" "$boot"
+          sudo mount -t btrfs -o ro "${loop}p2" "$root"
+          test -s "$boot/config.txt"
+          test -s "$boot/initramfs-linux.img"
+          test -s "$root/etc/fstab"
+          test -x "$root/usr/lib/systemd/systemd"
 
       - name: Verify and compress image
         run: |
