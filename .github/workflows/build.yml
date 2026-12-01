@@ -1,5 +1,5 @@
 
-name: Build Arch Linux ARM Raspberry Pi 5
+name: Build Arch Linux ARM Raspberry Pi 5 (Btrfs)
 
 on:
   workflow_dispatch:
@@ -55,7 +55,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: archlinuxarm-rpi5-aarch64
+          name: archlinuxarm-rpi5-aarch64-btrfs
           path: output/*
           compression-level: 0
           if-no-files-found: error
