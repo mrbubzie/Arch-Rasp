@@ -1,0 +1,62 @@
+
+name: Build Arch Linux ARM Raspberry Pi 5
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_size_gib:
+        description: Image size in GiB
+        type: choice
+        options: ['4', '8', '16']
+        default: '8'
+      rootfs_url:
+        description: Optional trusted HTTPS rootfs mirror URL
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check runner and build container
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = aarch64
+          df -h
+          docker build --platform linux/arm64 -t rpi5-builder .
+
+      - name: Build bootable image
+        env:
+          IMAGE_SIZE_GIB: ${{ inputs.image_size_gib }}
+          ROOTFS_URL: ${{ inputs.rootfs_url }}
+        run: |
+          set -euo pipefail
+          mkdir -p output cache
+          docker run --rm --privileged --platform linux/arm64 \
+            -e IMAGE_SIZE_GIB -e ROOTFS_URL \
+            -v "$PWD/output:/work/output" \
+            -v "$PWD/cache:/work/cache" rpi5-builder
+
+      - name: Verify and compress image
+        run: |
+          set -euo pipefail
+          sudo chown -R "$(id -u):$(id -g)" output
+          cd output
+          sha256sum -c archlinuxarm-rpi5-aarch64.img.sha256
+          gzip -1 archlinuxarm-rpi5-aarch64.img
+          sha256sum archlinuxarm-rpi5-aarch64.img.gz > archlinuxarm-rpi5-aarch64.img.gz.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: archlinuxarm-rpi5-aarch64
+          path: output/*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
